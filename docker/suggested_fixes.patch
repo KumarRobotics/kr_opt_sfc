@@ -1,0 +1,71 @@
+diff --git a/opt_sfc/include/sfc/plan_path.hpp b/opt_sfc/include/sfc/plan_path.hpp
+index 40af79a..6461336 100644
+--- a/opt_sfc/include/sfc/plan_path.hpp
++++ b/opt_sfc/include/sfc/plan_path.hpp
+@@ -41,8 +41,8 @@ namespace plan_path
+             return;  // Nothing to shortcut
+ 
+         auto isCollisionFree = [&](const Eigen::Vector3d &start, const Eigen::Vector3d &end) {
+-            // Simple collision check along line segment using small steps
+-            const int steps = 20;
++            // Simple collision check along line segment, one step every 5 cm (half a voxel)
++            const int steps = std::max(1, int(std::ceil((end - start).norm() / 0.05)));
+             for (int i = 0; i <= steps; ++i)
+             {
+                 double t = double(i) / steps;
+@@ -122,6 +122,7 @@ namespace plan_path
+                                         lb(2) + (*pos)[2]);
+                 return mapPtr->query(position) == 0;
+             });
++        si->setStateValidityCheckingResolution(0.05 / space->getMaximumExtent()); // a check every 5 cm
+         si->setup();
+ 
+         ob::ScopedState<> start(space), goal(space);
+diff --git a/opt_sfc/include/sfc/sfc_utils_opt.hpp b/opt_sfc/include/sfc/sfc_utils_opt.hpp
+index f767641..0a52b8d 100644
+--- a/opt_sfc/include/sfc/sfc_utils_opt.hpp
++++ b/opt_sfc/include/sfc/sfc_utils_opt.hpp
+@@ -209,7 +209,7 @@ namespace sfc_utils_opt
+             if (sfc_utils::smoothedL1(smoothEps, dist, c, dc))
+             {
+                 // https://www.matrixcalculus.org/
+-                cost += 0.5 * rho * (c + y(i)) * (c + y(i));
++                cost += 0.5 * rho * (c + 2.0 * y(i)) * c; // (c + y)^2 - y^2, continuous at c = 0
+                 //compute the gradient towards point p, rtd, and cde
+                 double grad_scale = rho * (c + y(i)) * dc * (-2.0);
+                 gdp  += grad_scale * forward.transpose() * tempd;
+@@ -548,7 +548,7 @@ namespace sfc_utils_opt
+                 gradP.col(i - 1) -= d / smoothedDistance;
+             }
+ 
+-            if (i > 0 && i < overlaps)
++            if (i < overlaps)
+             {
+                 for (size_t l = 0; l < 2; l++)
+                 {
+@@ -556,11 +556,11 @@ namespace sfc_utils_opt
+                     pathRtd = b - rEllips[i + l].d;
+                     forward = rEllips[i + l].r.cwiseInverse().asDiagonal() * rEllips[i + l].R.transpose();
+                     Eigen::Vector3d tempd = forward * pathRtd;
+-                    double dist = tempd.norm() - 1.0;
++                    double dist = tempd.squaredNorm() - 1.0; // as in costMVIEP and distMax
+                     if (sfc_utils::smoothedL1(dEps, dist, c, dc))
+                     {
+                         double y = ys(1 - l, i + l);
+-                        cost += 0.5 * rho * (c + y) * (c + y);
++                        cost += 0.5 * rho * (c + 2.0 * y) * c; // (c + y)^2 - y^2, continuous at c = 0
+                         //compute the gradient towards point p, rtd, and cde
+                         gradP.col(i) += rho * (c + y) * dc * (2.0) * forward.transpose() * tempd;
+                     }
+diff --git a/star_filter/src/single.cpp b/star_filter/src/single.cpp
+index 435efcb..3da3719 100644
+--- a/star_filter/src/single.cpp
++++ b/star_filter/src/single.cpp
+@@ -58,6 +58,7 @@ private:
+     ros::Subscriber mapSub;
+     ros::Subscriber targetSub;
+     std::unique_ptr<sfc_vis> visualizer;
++    Star::Corridor corridor;
+ 
+     bool mapInitialized{false};
+     std::vector<Eigen::Vector3d> mapPoints;

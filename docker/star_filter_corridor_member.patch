@@ -1,0 +1,10 @@
+--- a/star_filter/src/single.cpp
++++ b/star_filter/src/single.cpp
+@@ -58,6 +58,7 @@
+     ros::Subscriber mapSub;
+     ros::Subscriber targetSub;
+     std::unique_ptr<sfc_vis> visualizer;
++    Star::Corridor corridor;
+ 
+     bool mapInitialized{false};
+     std::vector<Eigen::Vector3d> mapPoints;

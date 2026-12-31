@@ -1,0 +1,74 @@
+diff --git a/opt_sfc/include/sfc/sfc_utils_opt.hpp b/opt_sfc/include/sfc/sfc_utils_opt.hpp
+index f767641..e22b2f4 100644
+--- a/opt_sfc/include/sfc/sfc_utils_opt.hpp
++++ b/opt_sfc/include/sfc/sfc_utils_opt.hpp
+@@ -9,6 +9,17 @@
+ 
+ //The optimization formulation follows the GCOPTER paper.
+ 
++// Switches of the comparison (docker/cover_fixed.cpp); 0 = the released behaviour.
++// 1: penalty also for the first inner waypoint; 2: cost with the squared norm; 4: gradient of the plain norm;
++// 8: no jump of 0.5 * rho * y^2 where the penalty begins (waypoint step); 16: the same in the ellipsoid step
++namespace cover_switch
++{
++    extern int bits;
++    void result(int res);
++    void resultEllipsoid(int res); // called from several threads
++    void probe(double (*f)(void *, const Eigen::VectorXd &, Eigen::VectorXd &), void *data, const Eigen::VectorXd &xi);
++}
++
+ namespace sfc_utils_opt
+ {
+     typedef Eigen::Matrix3Xd PolyhedronV;
+@@ -210,6 +221,7 @@ namespace sfc_utils_opt
+             {
+                 // https://www.matrixcalculus.org/
+                 cost += 0.5 * rho * (c + y(i)) * (c + y(i));
++                if (cover_switch::bits & 16) cost -= 0.5 * rho * y(i) * y(i);
+                 //compute the gradient towards point p, rtd, and cde
+                 double grad_scale = rho * (c + y(i)) * dc * (-2.0);
+                 gdp  += grad_scale * forward.transpose() * tempd;
+@@ -333,6 +345,7 @@ namespace sfc_utils_opt
+                                         nullptr,
+                                         optData,
+                                         paramsMVIEP);
++        cover_switch::resultEllipsoid(res);
+         // if (res < 0)
+         // {
+         //     std::cout << "[maxVolInsOutEllipsoid] Optimization failed: " << lbfgs::lbfgs_strerror(res) << std::endl;
+@@ -548,7 +561,7 @@ namespace sfc_utils_opt
+                 gradP.col(i - 1) -= d / smoothedDistance;
+             }
+ 
+-            if (i > 0 && i < overlaps)
++            if ((i > 0 || (cover_switch::bits & 1)) && i < overlaps)
+             {
+                 for (size_t l = 0; l < 2; l++)
+                 {
+@@ -556,13 +569,14 @@ namespace sfc_utils_opt
+                     pathRtd = b - rEllips[i + l].d;
+                     forward = rEllips[i + l].r.cwiseInverse().asDiagonal() * rEllips[i + l].R.transpose();
+                     Eigen::Vector3d tempd = forward * pathRtd;
+-                    double dist = tempd.norm() - 1.0;
++                    double dist = ((cover_switch::bits & 2) ? tempd.squaredNorm() : tempd.norm()) - 1.0;
+                     if (sfc_utils::smoothedL1(dEps, dist, c, dc))
+                     {
+                         double y = ys(1 - l, i + l);
+                         cost += 0.5 * rho * (c + y) * (c + y);
++                        if (cover_switch::bits & 8) cost -= 0.5 * rho * y * y;
+                         //compute the gradient towards point p, rtd, and cde
+-                        gradP.col(i) += rho * (c + y) * dc * (2.0) * forward.transpose() * tempd;
++                        gradP.col(i) += rho * (c + y) * dc * ((cover_switch::bits & 4) ? 1.0 / tempd.norm() : 2.0) * forward.transpose() * tempd;
+                     }
+                 }
+             }
+@@ -655,7 +669,9 @@ namespace sfc_utils_opt
+ 
+ 
+ 
++        cover_switch::probe(costDistance, dataPtrs, xi);
+         int res = lbfgs::lbfgs_optimize(xi, cost, costDistance, nullptr, nullptr, dataPtrs, param);
++        cover_switch::result(res);
+         if (res < 0)
+         {
+             // std::cout << "[getDistHeuristics] Optimization failed: " << lbfgs::lbfgs_strerror(res)

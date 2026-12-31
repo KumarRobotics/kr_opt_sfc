@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- opt_sfc/launch/sfc.launch with the visualizer off and the corridors saved. The map is saved by structure_map. -->
+<launch>
+  <arg name="out"/>
+  <include file="$(find opt_sfc)/launch/sfc.launch">
+    <arg name="if_visualize" value="false"/>
+    <arg name="save_sfc" value="true"/>
+    <arg name="sfc_dataset_path" value="$(arg out)/"/>
+  </include>
+</launch>
